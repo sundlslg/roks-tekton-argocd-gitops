@@ -1,0 +1,106 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: build-and-deploy
+  namespace: demo-cicd
+spec:
+  description: Clone, build with buildah, pin the digest in the GitOps repository.
+  params:
+    - name: app-repo-url
+      type: string
+      default: https://github.com/example-org/hello-app.git
+    - name: app-revision
+      type: string
+      default: main
+    - name: image-repo
+      type: string
+      default: us.icr.io/example-ns/hello-app
+    - name: image-tag
+      type: string
+      default: "1.0.0"
+    - name: deployment-repo-url
+      type: string
+      default: https://github.com/example-org/hello-gitops.git
+    - name: deployment-revision
+      type: string
+      default: main
+    - name: helm-values-path
+      type: string
+      default: chart/values.yaml
+    - name: git-user-email
+      type: string
+      default: tekton@example.com
+    - name: git-user-name
+      type: string
+      default: Tekton Pipeline
+  workspaces:
+    - name: source-workspace
+  tasks:
+    - name: clone-app-repo
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-clone
+          - name: namespace
+            value: openshift-pipelines
+      workspaces:
+        - name: output
+          workspace: source-workspace
+      params:
+        - name: URL
+          value: $(params.app-repo-url)
+        - name: REVISION
+          value: $(params.app-revision)
+        - name: deleteExisting
+          value: "true"
+        - name: SSL_VERIFY
+          value: "true"
+
+    - name: build-and-push
+      runAfter:
+        - clone-app-repo
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: buildah
+          - name: namespace
+            value: openshift-pipelines
+      workspaces:
+        - name: source
+          workspace: source-workspace
+      params:
+        - name: IMAGE
+          value: $(params.image-repo):$(params.image-tag)
+        - name: DOCKERFILE
+          value: ./Dockerfile
+        - name: TLSVERIFY
+          value: "true"
+        - name: FORMAT
+          value: oci
+
+    - name: update-deployment
+      runAfter:
+        - build-and-push
+      taskRef:
+        name: update-deployment
+      params:
+        - name: git_repo_url
+          value: $(params.deployment-repo-url)
+        - name: git_revision
+          value: $(params.deployment-revision)
+        - name: image_repo
+          value: $(params.image-repo)
+        - name: image_digest
+          value: $(tasks.build-and-push.results.IMAGE_DIGEST)
+        - name: helm_values_path
+          value: $(params.helm-values-path)
+        - name: git_user_email
+          value: $(params.git-user-email)
+        - name: git_user_name
+          value: $(params.git-user-name)

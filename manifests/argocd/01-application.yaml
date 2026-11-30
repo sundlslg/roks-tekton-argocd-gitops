@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hello-app
+  namespace: openshift-gitops
+spec:
+  project: hello-app
+  source:
+    repoURL: https://github.com/example-org/hello-gitops.git
+    path: chart
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: demo-cicd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

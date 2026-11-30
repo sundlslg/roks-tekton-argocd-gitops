@@ -1,0 +1,94 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: update-deployment
+  namespace: demo-cicd
+spec:
+  description: Pin the built image digest in the GitOps repository.
+  params:
+    - name: git_repo_url
+      type: string
+    - name: git_revision
+      type: string
+      default: main
+    - name: image_repo
+      type: string
+      description: Registry repository without tag, for example us.icr.io/example-ns/hello-app
+    - name: image_digest
+      type: string
+      description: Digest produced by the buildah task, including the sha256 prefix
+    - name: helm_values_path
+      type: string
+      default: chart/values.yaml
+    - name: git_user_email
+      type: string
+      default: tekton@example.com
+    - name: git_user_name
+      type: string
+      default: Tekton Pipeline
+  steps:
+    - name: update-image
+      image: alpine/git:2.45.2
+      env:
+        - name: GIT_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: git-credentials
+              key: username
+        - name: GIT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: git-credentials
+              key: password
+      script: |
+        #!/bin/sh
+        set -eu
+
+        VALUES_PATH="$(params.helm_values_path)"
+        DIGEST="$(params.image_digest)"
+        IMAGE_REPO="$(params.image_repo)"
+
+        if [ -z "$DIGEST" ]; then
+          echo "ERROR: image_digest is empty; refusing to update the manifest."
+          exit 1
+        fi
+
+        AUTH_URL=$(printf '%s' "$(params.git_repo_url)" | sed "s|https://|https://${GIT_USERNAME}:${GIT_PASSWORD}@|")
+
+        git clone --depth 1 --branch "$(params.git_revision)" "$AUTH_URL" /tmp/gitops
+        cd /tmp/gitops
+
+        git config user.email "$(params.git_user_email)"
+        git config user.name "$(params.git_user_name)"
+
+        if [ ! -f "$VALUES_PATH" ]; then
+          echo "ERROR: $VALUES_PATH not found in the GitOps repository."
+          ls -la
+          exit 1
+        fi
+
+        grep -qE '^[[:space:]]*repository:' "$VALUES_PATH" || {
+          echo "ERROR: image.repository not found in $VALUES_PATH"
+          exit 1
+        }
+        grep -qE '^[[:space:]]*digest:' "$VALUES_PATH" || {
+          echo "ERROR: image.digest not found in $VALUES_PATH"
+          exit 1
+        }
+
+        sed -i -E "s|^([[:space:]]*)repository:.*|\1repository: ${IMAGE_REPO}|" "$VALUES_PATH"
+        sed -i -E "s|^([[:space:]]*)digest:.*|\1digest: \"${DIGEST}\"|" "$VALUES_PATH"
+
+        echo "Updated $VALUES_PATH:"
+        grep -nE 'repository:|digest:' "$VALUES_PATH"
+
+        git add "$VALUES_PATH"
+        if git diff --cached --quiet; then
+          echo "No change: the manifest already points at this digest."
+          exit 0
+        fi
+
+        SHORT_DIGEST=$(printf '%s' "$DIGEST" | cut -c1-19)
+        git commit -m "chore: deploy ${IMAGE_REPO}@${SHORT_DIGEST} [skip ci]"
+        git push origin "HEAD:$(params.git_revision)"
+        echo "Pushed manifest update."

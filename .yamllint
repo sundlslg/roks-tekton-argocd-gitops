@@ -1,0 +1,11 @@
+extends: relaxed
+
+ignore: |
+  .github/
+  examples/gitops/templates/
+
+rules:
+  line-length:
+    max: 160
+  truthy:
+    check-keys: false

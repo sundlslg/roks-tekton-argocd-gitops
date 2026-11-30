@@ -1,0 +1,33 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: build-and-deploy-
+  namespace: demo-cicd
+spec:
+  pipelineRef:
+    name: build-and-deploy
+  taskRunTemplate:
+    serviceAccountName: tekton-builder
+  params:
+    - name: app-repo-url
+      value: https://github.com/example-org/hello-app.git
+    - name: app-revision
+      value: main
+    - name: image-repo
+      value: us.icr.io/example-ns/hello-app
+    - name: image-tag
+      value: "1.0.0"
+    - name: deployment-repo-url
+      value: https://github.com/example-org/hello-gitops.git
+    - name: deployment-revision
+      value: main
+    - name: helm-values-path
+      value: chart/values.yaml
+    - name: git-user-email
+      value: tekton@example.com
+    - name: git-user-name
+      value: Tekton Pipeline
+  workspaces:
+    - name: source-workspace
+      persistentVolumeClaim:
+        claimName: tekton-workspace

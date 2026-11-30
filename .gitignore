@@ -1,0 +1,11 @@
+# Credentials and local state
+.env
+*.secret.yaml
+kubeconfig
+kubeconfig.*
+*.key
+*.pem
+
+# Rendered or temporary files
+*.tmp
+.DS_Store

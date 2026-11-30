@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: hello-app
+  namespace: openshift-gitops
+spec:
+  description: Demo project scoped to one repository and one namespace.
+  sourceRepos:
+    - https://github.com/example-org/hello-gitops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: demo-cicd
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Secret
+  clusterResourceWhitelist: []
